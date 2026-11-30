@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {createToolRegistry} from '../packages/contracts/tool-registry.mjs';import {readyTasks} from '../packages/contracts/agent-scheduler.mjs';
+test('external effects fail closed',async()=>{const registry=createToolRegistry([{id:'send-mail',effect:'external',validate:()=>({ok:true}),run:()=>{throw new Error('must not run')}}]);await assert.rejects(registry.execute('send-mail',{}, {workspaceId:'w',userId:'u'}),/APPROVAL_REQUIRED/)});
+test('scheduler selects only ready queued tasks',()=>{const tasks=[{id:'a',dependsOn:[]},{id:'b',dependsOn:['a']},{id:'c',dependsOn:[]}];assert.deepEqual(readyTasks(tasks,new Map([['a','running'],['b','queued'],['c','queued']])).map(t=>t.id),['c'])});
