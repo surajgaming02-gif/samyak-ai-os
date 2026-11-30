@@ -1,0 +1,2 @@
+# ADR 001: Greenfield project
+Accepted by owner: independent project, no legacy integration or audit required. Supersedes legacy audit requirements in earlier documents. Use isolated data, credentials and deployments. No dependency on Samyak Guru production. Default to free development infrastructure; paid resources and external provider credentials remain unavailable until provisioned. Do not fabricate integrations.
