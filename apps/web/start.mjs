@@ -1,0 +1,1 @@
+import {createWebServer} from './serve.mjs';import {validateEnvironment} from '../../packages/security/environment.mjs';const {port}=validateEnvironment({...process.env,PORT:process.env.PORT??'8080'});const server=createWebServer();server.listen(port,'0.0.0.0');for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(()=>process.exit(0)));
