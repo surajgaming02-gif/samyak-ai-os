@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { products } from '../../packages/contracts/products.mjs';
 import { createWorkspaceService } from './workspace-service.mjs';
+import { authenticate } from './auth.mjs';
 import { appendMessage } from './conversation-service.mjs';
 
 const errors = {
@@ -63,20 +64,30 @@ export function createApi({ repository, secret } = {}) {
       if (!service) return fail(503);
       const parts = path.split('/').slice(3);
       const [workspaceId, resource, projectId, nested] = parts;
+      const identity = authenticate(req.headers, secret);
+      if (!identity) return fail(401);
+      const transactional = typeof repository.transaction === 'function';
+      if (transactional && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity.userId)) return fail(401);
+      const dispatch = async () => {
       let result;
       if (parts.length === 0 && method === 'GET') {
         result = await service.listWorkspaces(req.headers);
       } else if (parts.length === 2 && resource === 'projects') {
         if (method === 'GET') result = await service.listProjects(req.headers, workspaceId);
         else if (method === 'POST') result = await service.createProject(req.headers, workspaceId, await readJson(req));
-        else return fail(405);
+        else return { ok: false, status: 405 };
       } else if (parts.length === 4 && resource === 'projects' && nested === 'conversations') {
         if (method === 'GET') result = await service.listConversations(req.headers, workspaceId, projectId);
         else if (method === 'POST') result = await service.createConversation(req.headers, workspaceId, projectId, await readJson(req));
-        else return fail(405);
+        else return { ok: false, status: 405 };
       } else if (parts.length === 4 && resource === 'conversations' && nested === 'messages' && method === 'POST') {
         result = await appendMessage({ headers: req.headers, secret, repository, workspaceId, conversationId: projectId, input: await readJson(req) });
-      } else return fail(404);
+      } else return { ok: false, status: 404 };
+      return result;
+      };
+      const result = transactional
+        ? await repository.transaction(identity.userId, dispatch)
+        : await dispatch();
       if (!result.ok) return fail(result.status);
       const { ok, status, ...body } = result;
       return send(status, body);
