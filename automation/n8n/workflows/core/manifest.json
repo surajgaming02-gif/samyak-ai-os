@@ -1,0 +1,74 @@
+[
+  {
+    "workflowId": "vcnaviZrYR2NSRWv",
+    "versionId": "d273fa6c-3dba-4df4-96fe-a8a3344546e4",
+    "name": "SAMYAK-00-MASTER-ORCHESTRATOR",
+    "path": "automation/n8n/workflows/core/SAMYAK-00-MASTER-ORCHESTRATOR.json",
+    "active": false,
+    "nodeCount": 28
+  },
+  {
+    "workflowId": "SYRy5HNiRmoyW6d9",
+    "versionId": "234a24a8-137a-479a-a2f7-b297353df990",
+    "name": "SAMYAK-01-TASK-VALIDATOR",
+    "path": "automation/n8n/workflows/core/SAMYAK-01-TASK-VALIDATOR.json",
+    "active": false,
+    "nodeCount": 2
+  },
+  {
+    "workflowId": "W5uAtDlyRsYAT55T",
+    "versionId": "eb8fc593-88b2-4b10-919b-358618145dc6",
+    "name": "SAMYAK-02-MODEL-GATEWAY",
+    "path": "automation/n8n/workflows/core/SAMYAK-02-MODEL-GATEWAY.json",
+    "active": false,
+    "nodeCount": 7
+  },
+  {
+    "workflowId": "pQ9ZYGAP2mPfffwd",
+    "versionId": "49c8f291-0fb0-4e73-a13c-6ef391d5b7fe",
+    "name": "SAMYAK-03-AI-PLANNER",
+    "path": "automation/n8n/workflows/core/SAMYAK-03-AI-PLANNER.json",
+    "active": false,
+    "nodeCount": 4
+  },
+  {
+    "workflowId": "Ejy4IRt8Wndaa5Gv",
+    "versionId": "e7326063-5c6d-478d-a62a-022f18fd4906",
+    "name": "SAMYAK-04-AGENT-ROUTER",
+    "path": "automation/n8n/workflows/core/SAMYAK-04-AGENT-ROUTER.json",
+    "active": false,
+    "nodeCount": 2
+  },
+  {
+    "workflowId": "0KDgW2mGU3nyZK6v",
+    "versionId": "62ed3708-af55-4bdc-9a6c-c641c5c4f71c",
+    "name": "SAMYAK-05-MEMORY-SERVICE",
+    "path": "automation/n8n/workflows/core/SAMYAK-05-MEMORY-SERVICE.json",
+    "active": false,
+    "nodeCount": 6
+  },
+  {
+    "workflowId": "4JD1EAhZ0Y5kjmZo",
+    "versionId": "c025e7ed-ce47-4a34-99ee-bed54affc1fd",
+    "name": "SAMYAK-06-APPROVAL-GATEWAY",
+    "path": "automation/n8n/workflows/core/SAMYAK-06-APPROVAL-GATEWAY.json",
+    "active": false,
+    "nodeCount": 7
+  },
+  {
+    "workflowId": "r0ZRyZa3sCMFnwvQ",
+    "versionId": "b72c4567-020a-4c4e-896a-7ef1bcf4e4b9",
+    "name": "SAMYAK-07-RESULT-PERSISTENCE",
+    "path": "automation/n8n/workflows/core/SAMYAK-07-RESULT-PERSISTENCE.json",
+    "active": false,
+    "nodeCount": 4
+  },
+  {
+    "workflowId": "JhF5q9Fa3UDORwEx",
+    "versionId": "cc989bbf-52e5-4dc8-bb69-ed159273b3a6",
+    "name": "SAMYAK-08-ERROR-HANDLER",
+    "path": "automation/n8n/workflows/core/SAMYAK-08-ERROR-HANDLER.json",
+    "active": false,
+    "nodeCount": 4
+  }
+]

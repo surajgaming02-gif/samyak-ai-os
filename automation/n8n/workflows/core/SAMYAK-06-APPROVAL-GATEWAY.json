@@ -1,0 +1,213 @@
+{
+  "name": "SAMYAK-06-APPROVAL-GATEWAY",
+  "nodes": [
+    {
+      "id": "f4de8965-3ec6-4f02-8533-cde152469848",
+      "name": "When Called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "8c5d791e-ba84-443c-812a-892d88eed376",
+      "name": "Normalize Approval Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const j = $json;\nconst b = j.body && typeof j.body === 'object' ? j.body : j;\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nfunction canon(v) {\n  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';\n  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + canon(v[k]); }).join(',') + '}';\n  return JSON.stringify(v === undefined ? null : v);\n}\nconst op = b.operation || (b.decision ? 'decide' : 'create');\nif (op === 'create') {\n  const req = b.request || {};\n  const p = b.proposal || {};\n  if (!UUID_RE.test(String(req.workspace_id || ''))) throw new Error('request.workspace_id must be a UUID');\n  if (!p.action_type || !p.target || !p.expected_effect) throw new Error('proposal needs action_type, target, expected_effect');\n  const action = { action_type: String(p.action_type), target: String(p.target), expected_effect: String(p.expected_effect), cost: Number(p.estimated_cost_usd) || 0, action: p.action || {} };\n  const taskId = UUID_RE.test(String(req.task_id || '')) ? req.task_id : '';\n  return { json: { operation: 'create', workspace_id: req.workspace_id, task_id: taskId, requested_by: String((req.auth && req.auth.identity) || 'unknown').slice(0, 128), action_type: action.action_type.slice(0, 100), target: action.target.slice(0, 500), expected_effect: action.expected_effect.slice(0, 2000), cost: action.cost, action_json: JSON.stringify(action), canonical: canon(action), ttl_minutes: Math.min(1440, Math.max(1, parseInt(b.ttl_minutes, 10) || 60)), request: req } };\n}\nthrow new Error('APPROVAL_DECISION_DISABLED: verified principal and durable resume are required');"
+      }
+    },
+    {
+      "id": "d673216d-7cbb-48f7-90b7-0a07928d1e6b",
+      "name": "Is Create?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.operation }}",
+              "rightValue": "create",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "11df2d01-4c47-4d3b-8c8e-8c38347bb5dc",
+      "name": "Create Approval Request",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT samyak.approval_create($1::uuid, $2, NULLIF($3, '')::uuid, $4, $5, $6, $7::numeric, $8::jsonb, $9, $10::int) AS r;",
+        "options": {
+          "queryReplacement": "={{ [$json.workspace_id, $json.requested_by, $json.task_id, $json.action_type, $json.target, $json.expected_effect, $json.cost, $json.action_json, $json.canonical, $json.ttl_minutes] }}"
+        }
+      }
+    },
+    {
+      "id": "8f3df636-71e1-4750-a5f8-56fdc7bf662b",
+      "name": "Shape Approval Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const p = $('Normalize Approval Input').item.json;\nif (p.operation === 'create') {\n  return { json: { operation: 'create', approval_id: $json.r.approval_id, status: $json.r.status, action_hash: $json.r.action_hash, expires_at: $json.r.expires_at, request: p.request } };\n}\nreturn { json: { operation: 'decide', approval_id: p.approval_id, result: $json.r.result, approved: $json.r.approved === true, previous_status: $json.r.previous_status, expired: $json.r.expired === true, hash_match: $json.r.hash_match } };"
+      }
+    },
+    {
+      "id": "2849a7e4-c802-4e1e-8ef8-8fee9f1f1697",
+      "name": "Record Decision",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT samyak.approval_decide($1::uuid, $2::uuid, $3, $4, $5, $6) AS r;",
+        "options": {
+          "queryReplacement": "={{ [$json.approval_id, $json.workspace_id, $json.approver, $json.decision, $json.note, $json.canonical] }}"
+        }
+      }
+    },
+    {
+      "id": "e1ba4d37-b71b-4123-a778-969086aeb26e",
+      "name": "Approval Decision Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "samyak/approval/decide",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson"
+      },
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Normalize Approval Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Approval Input": {
+      "main": [
+        [
+          {
+            "node": "Is Create?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Create?": {
+      "main": [
+        [
+          {
+            "node": "Create Approval Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Approval Request": {
+      "main": [
+        [
+          {
+            "node": "Shape Approval Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Decision": {
+      "main": [
+        [
+          {
+            "node": "Shape Approval Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approval Decision Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Approval Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "active": false
+}

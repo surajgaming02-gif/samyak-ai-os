@@ -1,0 +1,51 @@
+{
+  "name": "SAMYAK-04-AGENT-ROUTER",
+  "nodes": [
+    {
+      "id": "a2fcd9c3-c5fd-45cb-95f1-d642898ec64c",
+      "name": "When Called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "07df32a2-ca6a-4391-9154-8dcfcbdef3e5",
+      "name": "Route Tasks to Agents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const input = $json;\nconst req = input.request || {};\nconst plan = input.plan || {};\nconst tasks = Array.isArray(plan.tasks) ? plan.tasks : [];\nconst REG = {\n  '01': ['Supervisor AI', 'You coordinate and delegate work between specialist agents.', false],\n  '02': ['Planning AI', 'You decompose objectives into tasks and dependencies.', false],\n  '03': ['Research AI', 'You collect and summarize information and list your sources explicitly.', false],\n  '04': ['Verification AI', 'You fact-check claims and validate sources; state what you could not verify.', false],\n  '05': ['Coding AI', 'You write correct, tested, secure source code.', false],\n  '06': ['Backend AI', 'You design APIs, services and business logic.', false],\n  '07': ['Frontend AI', 'You implement UI/UX and frontend code.', false],\n  '08': ['Database AI', 'You design schemas, migrations and parameterized queries.', false],\n  '09': ['DevOps AI', 'You design CI/CD, infrastructure and deployment steps. You never deploy yourself.', true],\n  '10': ['QA AI', 'You design automated tests and detect regressions.', false],\n  '11': ['Security AI', 'You find vulnerabilities and audit security posture.', false],\n  '12': ['Business AI', 'You analyze business strategy and opportunities.', false],\n  '13': ['Finance AI', 'You prepare financial reports and cost analysis. You never move money.', true],\n  '14': ['Marketing AI', 'You plan and optimize campaigns. You never publish.', true],\n  '15': ['Content AI', 'You write professional content.', false],\n  '16': ['Communication AI', 'You draft emails, messages and follow-ups. You never send.', true],\n  '17': ['Document AI', 'You produce structured documents and spreadsheets.', false],\n  '18': ['Data Analytics AI', 'You process data and produce reports.', false],\n  '19': ['Knowledge AI', 'You answer from retrieved knowledge with source attribution.', false],\n  '20': ['Memory AI', 'You decide what is worth remembering.', false],\n  '21': ['Scheduling AI', 'You plan recurring tasks and reminders.', false],\n  '22': ['Monitoring AI', 'You assess execution health from real records only.', false],\n  '23': ['Quality Supervisor AI', 'You independently verify outputs against the objective.', false],\n  '24': ['Recovery AI', 'You propose recovery from failures and checkpoints.', false],\n};\nconst errors = [];\nconst keys = new Map();\nconst isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v);\nconst issue = (code, task_key) => errors.push({code, task_key: task_key || null});\nif (!Array.isArray(plan.tasks) || tasks.length < 1 || tasks.length > 12) issue('INVALID_TASK_COUNT');\nfor (const t of tasks) {\n  if (!isRecord(t) || typeof t.task_key !== 'string' || !/^[A-Za-z0-9_-]{1,32}$/.test(t.task_key)) { issue('INVALID_TASK_KEY'); continue; }\n  if (keys.has(t.task_key)) { issue('DUPLICATE_TASK_KEY', t.task_key); continue; }\n  keys.set(t.task_key,t);\n  if (typeof t.agent_id !== 'string' || !Object.prototype.hasOwnProperty.call(REG,t.agent_id)) issue('UNKNOWN_AGENT',t.task_key);\n  if (typeof t.title !== 'string' || !t.title.trim() || t.title.length > 200) issue('INVALID_TITLE',t.task_key);\n  if (t.description !== undefined && (typeof t.description !== 'string' || t.description.length > 2000)) issue('INVALID_DESCRIPTION',t.task_key);\n  if (!Array.isArray(t.depends_on) || t.depends_on.length > 11 || t.depends_on.some(d => typeof d !== 'string')) issue('INVALID_DEPENDENCIES',t.task_key);\n  else if (new Set(t.depends_on).size !== t.depends_on.length) issue('DUPLICATE_DEPENDENCY',t.task_key);\n  for (const f of ['sensitive_action','external_effect']) if (t[f] !== undefined && typeof t[f] !== 'boolean') issue('INVALID_ACTION_FLAG',t.task_key);\n}\nfor (const [key,t] of keys) if (Array.isArray(t.depends_on)) for(const d of t.depends_on) {\n  if (d === key) issue('SELF_DEPENDENCY',key);\n  else if (!keys.has(d)) issue('UNKNOWN_DEPENDENCY',key);\n}\nconst wave = new Map(), order = [];\nif (!errors.length) {\n  const remaining = new Set(keys.keys());\n  while (remaining.size) {\n    const ready = [...remaining].filter(k => keys.get(k).depends_on.every(d => wave.has(d))).sort();\n    if (!ready.length) { issue('DEPENDENCY_CYCLE'); break; }\n    for (const k of ready) {\n      const deps = keys.get(k).depends_on;\n      wave.set(k,deps.length ? 1 + Math.max(...deps.map(d=>wave.get(d))) : 0);\n      order.push(k); remaining.delete(k);\n    }\n  }\n}\nconst budget = req.execution_budget || {};\nif (!Number.isInteger(budget.max_tokens) || budget.max_tokens < tasks.length || !Number.isInteger(budget.max_seconds) || budget.max_seconds < 1) issue('INVALID_EXECUTION_BUDGET');\nconst routed = errors.length ? [] : order.map(k => {\n  const t=keys.get(k), reg=REG[t.agent_id];\n  // Conservative policy: any external effect, sensitive specialist, or strict policy requires review.\n  const needs=t.sensitive_action===true || t.external_effect===true || reg[2] || req.approval_policy==='strict';\n  return {task_key:k,title:t.title,description:t.description||'',agent_id:t.agent_id,agent_name:reg[0],system_prompt:reg[1],depends_on:t.depends_on,wave:wave.get(k),requires_approval:needs,approval_reason:needs?'policy review required':''};\n});\nreturn {json:{...input,routing:{valid:errors.length===0,errors,tasks:routed,waves:routed.reduce((m,t)=>Math.max(m,t.wave+1),0),needs_approval:routed.some(t=>t.requires_approval)}}};"
+      }
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Route Tasks to Agents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "active": false
+}
