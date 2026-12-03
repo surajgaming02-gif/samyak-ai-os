@@ -1,0 +1,270 @@
+{
+  "name": "SAMYAK-02-MODEL-GATEWAY",
+  "nodes": [
+    {
+      "id": "bd80d648-1801-4536-bb7c-2efacd127554",
+      "name": "When Called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "b471b13d-7519-4811-82fa-78758035d9e0",
+      "name": "Prepare Model Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        192
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const i=$json;\n// Deployment-owned config. No endpoint is enabled on this cloud instance yet.\n// Set an exact approved HTTPS origin and configure node authentication before enabling.\nconst approved={ollama:null,openai_compatible:null};\nconst provider=typeof i.provider==='string'?i.provider:'ollama';\nconst cfg=Object.prototype.hasOwnProperty.call(approved,provider)?approved[provider]:null;\nconst privacy=i.privacy||'local_only';\nconst model=typeof i.model==='string'?i.model:'llama3.1:8b';\nconst messages=i.messages;\nconst budget=i.budget||{};\nconst maxTokens=i.max_tokens===undefined?1024:i.max_tokens;\nconst timeout=i.timeout_ms===undefined?60000:i.timeout_ms;\nconst temp=i.temperature===undefined?0.2:i.temperature;\nlet reason='';\nif(i.base_url!==undefined) reason='Caller-controlled endpoints are forbidden';\nelse if(!cfg) reason='No administrator-approved endpoint configured';\nelse if(!['local_only','allow_remote'].includes(privacy)) reason='Invalid privacy policy';\nelse if(privacy==='local_only' && cfg.local!==true) reason='Local-only request cannot use remote inference';\nelse if(!Array.isArray(cfg.models)||!cfg.models.includes(model)) reason='Model not approved';\nelse if(!Array.isArray(messages)||!messages.length||messages.length>32||messages.some(m=>!m||!['system','user','assistant'].includes(m.role)||typeof m.content!=='string'||m.content.length>32000)||JSON.stringify(messages).length>128000) reason='Invalid messages';\nelse if(!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>32768||(budget.max_tokens!==undefined&&(!Number.isInteger(budget.max_tokens)||maxTokens>budget.max_tokens))) reason='Invalid token budget';\nelse if(!Number.isInteger(timeout)||timeout<1000||timeout>120000) reason='Invalid timeout';\nelse if(!Number.isFinite(temp)||temp<0||temp>2) reason='Invalid temperature';\nconst ollama_body={model,messages,stream:false,options:{temperature:temp,num_predict:maxTokens}};\nconst oai_body={model,messages,temperature:temp,max_tokens:maxTokens,stream:false};\nif(i.response_format==='json'){ollama_body.format='json';oai_body.response_format={type:'json_object'};}\nreturn {json:{request_id:i.request_id||null,task_id:i.task_id||null,workspace_id:i.workspace_id||null,agent_id:i.agent_id||null,provider,model,route:reason?'reject':provider,reject_reason:reason,started_at:Date.now(),base_url:reason?'':cfg.origin,timeout_ms:timeout,ollama_body,oai_body,passthrough:i.passthrough||null}};"
+      }
+    },
+    {
+      "id": "d1c76732-6b97-48ac-b201-91e32b4d8709",
+      "name": "Route by Provider",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        176
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "outputKey": "ollama",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "ollama",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "openai_compatible",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "openai_compatible",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "rejected"
+        }
+      }
+    },
+    {
+      "id": "f9156a8a-0749-4eba-a958-a424c98cd89d",
+      "name": "Call Ollama",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.base_url + \"/api/chat\" }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ollama_body) }}",
+        "options": {
+          "timeout": "={{ $json.timeout_ms }}",
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "831ea3b3-0278-447b-81f2-23932e90beea",
+      "name": "Normalize Model Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const meta = $('Prepare Model Request').item.json;\nconst j = $json;\nconst latency = Date.now() - meta.started_at;\nconst status = j.statusCode;\nconst body = j.body;\nconst errors = [];\nlet content = '';\nlet pt = 0;\nlet ct = 0;\nif (!status) {\n  errors.push({ code: 'PROVIDER_UNAVAILABLE', message: String((j.error && j.error.message) || j.error || 'No response from provider'), recoverable: true });\n} else if (status < 200 || status >= 300) {\n  errors.push({ code: 'PROVIDER_HTTP_' + status, message: 'Provider returned HTTP ' + status + ': ' + JSON.stringify(body || '').slice(0, 300), recoverable: status === 429 || status >= 500 });\n} else if (meta.route === 'ollama') {\n  content = body && body.message ? String(body.message.content || '') : '';\n  pt = (body && body.prompt_eval_count) || 0;\n  ct = (body && body.eval_count) || 0;\n} else {\n  const ch = body && body.choices && body.choices[0];\n  content = ch && ch.message ? String(ch.message.content || '') : '';\n  pt = (body && body.usage && body.usage.prompt_tokens) || 0;\n  ct = (body && body.usage && body.usage.completion_tokens) || 0;\n}\nif (!errors.length && !content) errors.push({ code: 'EMPTY_RESPONSE', message: 'Provider returned no content', recoverable: true });\nreturn { json: {\n  request_id: meta.request_id, task_id: meta.task_id, workspace_id: meta.workspace_id, agent_id: meta.agent_id,\n  status: errors.length ? 'FAILED' : 'COMPLETED',\n  result: { content: content },\n  model_usage: { provider: meta.provider, model: meta.model, prompt_tokens: pt, completion_tokens: ct, total_tokens: pt + ct, latency_ms: latency, cost_usd: meta.route === 'ollama' ? 0 : null },\n  errors: errors,\n  passthrough: meta.passthrough,\n} };"
+      }
+    },
+    {
+      "id": "0c4af1b5-c54c-4156-9a89-3f3969f58f38",
+      "name": "Call OpenAI-Compatible",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.base_url + \"/chat/completions\" }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.oai_body) }}",
+        "options": {
+          "timeout": "={{ $json.timeout_ms }}",
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9ccbd23b-2581-477e-a5a5-22f19023a888",
+      "name": "Structured Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        384
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const i = $json;\nreturn { json: {\n  request_id: i.request_id, task_id: i.task_id, workspace_id: i.workspace_id, agent_id: i.agent_id,\n  status: 'FAILED',\n  result: { content: '' },\n  model_usage: { provider: i.provider, model: i.model, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, latency_ms: 0, cost_usd: 0 },\n  errors: [{ code: 'GATEWAY_REJECTED', message: i.reject_reason || 'Request rejected by gateway policy', recoverable: false }],\n  passthrough: i.passthrough,\n} };"
+      }
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Prepare Model Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Model Request": {
+      "main": [
+        [
+          {
+            "node": "Route by Provider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Provider": {
+      "main": [
+        [
+          {
+            "node": "Call Ollama",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call OpenAI-Compatible",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Structured Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Ollama": {
+      "main": [
+        [
+          {
+            "node": "Normalize Model Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call OpenAI-Compatible": {
+      "main": [
+        [
+          {
+            "node": "Normalize Model Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "active": false
+}

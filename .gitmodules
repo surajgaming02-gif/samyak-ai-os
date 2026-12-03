@@ -1,0 +1,3 @@
+[submodule "references/sim/source"]
+	path = references/sim/source
+	url = https://github.com/simstudioai/sim.git

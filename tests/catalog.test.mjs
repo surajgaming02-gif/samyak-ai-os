@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {catalog,searchCatalog} from '../apps/web/product-catalog.mjs';
+test('catalog covers all products with unique routes',()=>{assert.equal(catalog.length,24);assert.equal(new Set(catalog.map(p=>p.href)).size,24);assert.ok(catalog.every(p=>p.group));assert.equal(searchCatalog('mission control')[0].key,'mission-control');assert.equal(searchCatalog('unmatched').length,0)});

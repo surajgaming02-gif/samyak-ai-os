@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Conversation history | Samyak AI OS</title>
+<link rel="stylesheet" href="/packages/ui/tokens.css"><link rel="stylesheet" href="/packages/ui/components.css"></head>
+<body><main class="shell"><header class="toolbar"><a href="/">Samyak OS</a></header>
+<h1>Conversation history</h1><p>Connect using an existing authorized session. The session is kept in memory only.</p>
+<form id="connect"><label>Session token <input id="token" type="password" required autocomplete="off"></label>
+<label>Workspace ID <input id="workspace" required></label><label>Conversation ID <input id="conversation" required></label>
+<button type="submit">Load conversation</button></form>
+<p id="notice" role="status" aria-live="polite"></p><ol id="messages"></ol>
+<button id="older" type="button" disabled>Load older messages</button>
+<form id="compose"><label>Message <textarea id="content" maxlength="32000" required></textarea></label><button id="send" disabled>Send message</button></form>
+<button id="disconnect" type="button">Disconnect</button>
+</main><script type="module" src="/apps/web/conversations.mjs"></script></body></html>

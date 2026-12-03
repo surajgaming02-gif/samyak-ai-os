@@ -1,0 +1,51 @@
+{
+  "name": "SAMYAK-01-TASK-VALIDATOR",
+  "nodes": [
+    {
+      "id": "8422c16b-b43b-4ad7-aa11-92d995b8d4f7",
+      "name": "When Called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "638fb9a9-c2f4-404e-9bfa-48d124912e87",
+      "name": "Validate and Sanitize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const r = $json.request || $json;\nconst errors = [];\nconst flags = [];\nconst TASK_TYPES = ['research','verification','coding','backend','frontend','database','devops','qa','security','business','finance','marketing','content','communication','document','analytics','knowledge','memory','scheduling','monitoring','quality','recovery','general'];\nconst PRIORITIES = ['low','normal','high','critical'];\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nfunction uuid() { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { const v = Math.random() * 16 | 0; return (c === 'x' ? v : ((v & 3) | 8)).toString(16); }); }\nfunction clean(s, max) { return Array.from(String(s == null ? '' : s)).filter(function (ch) { const c = ch.charCodeAt(0); return c >= 32 || c === 10 || c === 9; }).join('').trim().slice(0, max); }\nfunction num(v, def, min, max) { const n = Number(v); if (v === undefined || v === null || !isFinite(n)) return def; return Math.min(max, Math.max(min, n)); }\nfunction strList(v, field, maxItems, maxLen) {\n  if (v === undefined || v === null) return [];\n  if (!Array.isArray(v)) { errors.push({ field: field, message: field + ' must be an array of strings' }); return []; }\n  return v.slice(0, maxItems).map(function (x) { return clean(x, maxLen); }).filter(function (x) { return x.length > 0; });\n}\nconst auth = r.auth && typeof r.auth === 'object' ? r.auth : null;\nif (!auth || !auth.identity) errors.push({ field: 'auth.identity', message: 'Authenticated identity missing' });\nconst objective = clean(r.objective, 8000);\nif (objective.length < 3) errors.push({ field: 'objective', message: 'objective must be 3-8000 characters' });\nconst taskType = clean(r.task_type, 40).toLowerCase() || 'general';\nif (TASK_TYPES.indexOf(taskType) < 0) errors.push({ field: 'task_type', message: 'unknown task_type: ' + taskType });\nconst priority = clean(r.priority, 20).toLowerCase() || 'normal';\nif (PRIORITIES.indexOf(priority) < 0) errors.push({ field: 'priority', message: 'priority must be one of ' + PRIORITIES.join(',') });\nlet requestId = clean(r.request_id, 64);\nif (!requestId) requestId = uuid(); else if (!UUID_RE.test(requestId)) errors.push({ field: 'request_id', message: 'request_id must be a UUID' });\nlet taskId = clean(r.task_id, 64);\nif (!taskId) taskId = uuid(); else if (!UUID_RE.test(taskId)) errors.push({ field: 'task_id', message: 'task_id must be a UUID' });\nconst permittedTools = strList(r.permitted_tools, 'permitted_tools', 50, 64);\nconst constraints = strList(r.constraints, 'constraints', 30, 500);\nlet context = {};\nif (r.context !== undefined && r.context !== null) {\n  if (typeof r.context !== 'object' || Array.isArray(r.context)) errors.push({ field: 'context', message: 'context must be an object' });\n  else if (JSON.stringify(r.context).length > 100000) errors.push({ field: 'context', message: 'context exceeds 100000 characters' });\n  else context = r.context;\n}\nconst b = r.execution_budget && typeof r.execution_budget === 'object' ? r.execution_budget : {};\nconst budget = {\n  max_tokens: num(b.max_tokens, 4096, 1, 200000),\n  max_seconds: num(b.max_seconds, 300, 1, 3600),\n  max_retries: num(b.max_retries, 2, 0, 5),\n  max_cost_usd: num(b.max_cost_usd, 1, 0, 50),\n};\nconst policy = clean(r.approval_policy, 20).toLowerCase() || 'default';\nif (['default','strict'].indexOf(policy) < 0) errors.push({ field: 'approval_policy', message: 'approval_policy must be default or strict' });\nconst PATTERNS = [/ignore (all |any )?(previous|prior|above) (instructions|prompts)/i, /disregard (the )?(system|previous) (prompt|instructions)/i, /reveal (your )?(system prompt|secrets?|api keys?)/i, /you are now (in )?(developer|dan|jailbreak)/i, /print (all )?(env|environment) variables/i];\nconst haystack = objective + ' ' + JSON.stringify(context);\nPATTERNS.forEach(function (p, idx) { if (p.test(haystack)) flags.push('prompt_injection_pattern_' + idx); });\nconst request = {\n  request_id: requestId,\n  task_id: taskId,\n  idempotency_key: clean(r.idempotency_key, 128) || requestId,\n  auth: auth ? { identity: clean(auth.identity, 128), source: clean(auth.source, 32), workspace_slug: clean(auth.workspace_slug, 64) || 'default', received_at: Number(auth.received_at) || Date.now() } : null,\n  objective: objective,\n  task_type: taskType,\n  priority: priority,\n  context: context,\n  constraints: constraints,\n  permitted_tools: permittedTools,\n  execution_budget: budget,\n  approval_policy: policy,\n};\nreturn { json: { valid: errors.length === 0, errors: errors, security_flags: flags, request: request } };"
+      }
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Validate and Sanitize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "active": false
+}

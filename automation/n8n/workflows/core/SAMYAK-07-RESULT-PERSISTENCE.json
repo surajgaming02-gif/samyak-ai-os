@@ -1,0 +1,106 @@
+{
+  "name": "SAMYAK-07-RESULT-PERSISTENCE",
+  "nodes": [
+    {
+      "id": "40059b3f-06f2-47fe-b463-e6aaf34397f5",
+      "name": "When Called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "641311fa-9a3b-414c-9fb7-a6d671e44bac",
+      "name": "Prepare Persistence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const i = $json;\nconst req = i.request || {};\nconst auth = req.auth || {};\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst STATES = ['CREATED','PLANNING','QUEUED','RUNNING','VALIDATING','COMPLETED','AWAITING_APPROVAL','PAUSED','RETRY_SCHEDULED','FAILED','CANCELLED','RECOVERING'];\nconst status = i.status || 'COMPLETED';\nif (STATES.indexOf(status) < 0) throw new Error('invalid lifecycle state ' + status);\nif (!UUID_RE.test(String(req.workspace_id || '')) || !UUID_RE.test(String(req.task_id || ''))) throw new Error('request.workspace_id and request.task_id must be UUIDs');\nfunction uuid() { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { const v = Math.random() * 16 | 0; return (c === 'x' ? v : ((v & 3) | 8)).toString(16); }); }\nconst results = Array.isArray(i.results) ? i.results : [];\nconst executions = results.map(function (r) { return { agent_id: String(r.agent_id || ''), task_key: String(r.task_key || ''), status: String(r.status || 'FAILED'), result: r.result || {}, model_usage: r.model_usage || null, duration_ms: Math.round(Number(r.duration_ms) || 0) }; });\nconst duration = Math.max(0, Date.now() - (Number(auth.received_at) || Date.now()));\nconst persist = {\n  task_id: req.task_id, workspace_id: req.workspace_id, created_by: String(auth.identity || 'unknown'),\n  objective: String(req.objective || '').slice(0, 8000), task_type: String(req.task_type || 'general'), priority: String(req.priority || 'normal'),\n  status: status, idempotency_key: String(req.idempotency_key || req.request_id), request_json: JSON.stringify(req),\n  run_id: uuid(), result_json: JSON.stringify(i.final_result || {}), duration_ms: duration,\n  details_json: JSON.stringify({ status: status, security_flags: i.security_flags || [], errors: i.errors || [] }),\n  executions_json: JSON.stringify(executions),\n};\nreturn { json: Object.assign({}, i, { persist: persist }) };"
+      }
+    },
+    {
+      "id": "316c6469-18e8-465a-80eb-bdcd27a63e7d",
+      "name": "Persist Task Run",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT samyak.persist_run($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9::jsonb, $10::uuid, $11::jsonb, $12::int, $13::jsonb, $14::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ [$json.persist.workspace_id, $json.persist.created_by, $json.persist.task_id, $json.persist.idempotency_key, $json.persist.objective, $json.persist.task_type, $json.persist.priority, $json.persist.status, $json.persist.request_json, $json.persist.run_id, $json.persist.result_json, $json.persist.duration_ms, $json.persist.details_json, $json.persist.executions_json] }}"
+        }
+      }
+    },
+    {
+      "id": "41fbb806-2e09-4dd5-ae51-3fc2cb5dd6d6",
+      "name": "Shape Persistence Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const p = $('Prepare Persistence').item.json;\nconst out = Object.assign({}, p);\ndelete out.persist;\nout.persisted = true;\nout.db_task_id = $json.r.task_id;\nout.db_run_id = $json.r.run_id;\nout.db_status = $json.r.status;\nreturn { json: out };"
+      }
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Prepare Persistence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Persistence": {
+      "main": [
+        [
+          {
+            "node": "Persist Task Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Task Run": {
+      "main": [
+        [
+          {
+            "node": "Shape Persistence Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "active": false
+}

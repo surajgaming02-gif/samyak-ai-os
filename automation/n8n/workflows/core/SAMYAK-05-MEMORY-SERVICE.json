@@ -1,0 +1,184 @@
+{
+  "name": "SAMYAK-05-MEMORY-SERVICE",
+  "nodes": [
+    {
+      "id": "59d7cb19-2314-4756-9247-7b1fe698a561",
+      "name": "When Called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "c9f7be46-5ec8-41fd-be90-01233da99dee",
+      "name": "Prepare Memory Op",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const i = $json;\nconst op = i.operation;\nif (op !== 'retrieve' && op !== 'store') throw new Error('memory operation must be retrieve or store');\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nif (!UUID_RE.test(String(i.workspace_id || ''))) throw new Error('workspace_id must be a UUID');\nconst LAYERS = ['short_term', 'long_term', 'task', 'semantic'];\nconst layer = LAYERS.indexOf(i.layer) >= 0 ? i.layer : 'long_term';\nconst raw = String(i.query || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(function (w) { return w.length > 3; });\nconst words = raw.filter(function (w, idx) { return raw.indexOf(w) === idx; }).slice(0, 8);\nconst content = String(i.content || '').slice(0, 20000);\nif (op === 'store' && !content) throw new Error('content required for store');\nreturn { json: Object.assign({}, i, { identity: String((i.request && i.request.auth && i.request.auth.identity) || i.identity || ''), operation: op, layer: layer, keywords_json: JSON.stringify(words), content: content, metadata_json: JSON.stringify(i.metadata || {}), source: String(i.source || 'system').slice(0, 100), importance: Math.min(10, Math.max(1, parseInt(i.importance, 10) || 5)) }) };"
+      }
+    },
+    {
+      "id": "64149cc0-d583-4602-9172-29186f29f4cd",
+      "name": "Is Retrieve?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.operation }}",
+              "rightValue": "retrieve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5da5adf7-c89c-4980-9dfe-6d3fddf217a2",
+      "name": "Retrieve Memories",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT samyak.memory_retrieve($1::uuid, $2, $3::jsonb) AS memories;",
+        "options": {
+          "queryReplacement": "={{ [$json.workspace_id, $json.identity, $json.keywords_json] }}"
+        }
+      }
+    },
+    {
+      "id": "d2727bb5-35d0-445c-aba7-d58ae130b32b",
+      "name": "Shape Memory Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const p = $('Prepare Memory Op').item.json;\nconst out = Object.assign({}, p);\ndelete out.keywords_json;\ndelete out.metadata_json;\nif (p.operation === 'retrieve') {\n  out.memories = $json.memories || [];\n  out.memory_untrusted = true;\n} else {\n  out.stored_id = $json.stored_id;\n}\nreturn { json: out };"
+      }
+    },
+    {
+      "id": "a2a65c77-54c0-48cb-95ec-593cdb30698e",
+      "name": "Store Memory",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT samyak.memory_store($1::uuid, $2, $3, $4, $5::jsonb, $6, $7::int)::text AS stored_id;",
+        "options": {
+          "queryReplacement": "={{ [$json.workspace_id, $json.identity, $json.layer, $json.content, $json.metadata_json, $json.source, $json.importance] }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Prepare Memory Op",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Memory Op": {
+      "main": [
+        [
+          {
+            "node": "Is Retrieve?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Retrieve?": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Memories",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Store Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Memories": {
+      "main": [
+        [
+          {
+            "node": "Shape Memory Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Memory": {
+      "main": [
+        [
+          {
+            "node": "Shape Memory Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "active": false
+}

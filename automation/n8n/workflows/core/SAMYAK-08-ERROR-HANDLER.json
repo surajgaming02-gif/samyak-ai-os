@@ -1,0 +1,105 @@
+{
+  "name": "SAMYAK-08-ERROR-HANDLER",
+  "nodes": [
+    {
+      "id": "153b5fb9-2189-4b20-aaa9-7b1a23416caf",
+      "name": "On Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "81757bc5-b20d-46e7-9039-89514a3cd34d",
+      "name": "Classify and Sanitize Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const ex = $json.execution || {};\nconst wf = $json.workflow || {};\nfunction sanitize(s) {\n  return String(s == null ? '' : s)\n    .replace(/(bearer )[a-z0-9._~+/=-]+/gi, '$1[REDACTED]')\n    .replace(/(password|secret|token|api[_-]?key|authorization)([ :=\"']+)[^ \"',;}]+/gi, '$1$2[REDACTED]')\n    .replace(/postgres(ql)?:[/][/][^ ]+/gi, 'postgres://[REDACTED]')\n    .replace(/sk-[a-z0-9]{16,}/gi, '[REDACTED]')\n    .slice(0, 1000);\n}\nconst msg = sanitize(ex.error && ex.error.message || 'unknown error');\nconst m = msg.toLowerCase();\nconst node = String(ex.lastNodeExecuted || '');\nconst n = node.toLowerCase();\nlet cls = 'unknown';\nif (/401|403|unauthori|forbidden|workspace_forbidden/.test(m)) cls = 'unauthorized';\nelse if (/429|rate limit|too many requests/.test(m)) cls = 'rate_limited';\nelse if (/timeout|timed out|etimedout|econnreset/.test(m)) cls = 'network_timeout';\nelse if (/econnrefused|enotfound|connection terminated|could not connect|too many clients|database|postgres/.test(m) && !/violates|duplicate key/.test(m)) cls = 'database_unavailable';\nelse if (/plan invalid|json|schema|parse/.test(m)) cls = 'invalid_ai_output';\nelse if (/provider_|ollama|model|gateway/.test(m + ' ' + n)) cls = 'model_unavailable';\nelse if (/persist|record|store|approval|violates|duplicate key/.test(m + ' ' + n)) cls = 'persistence_failure';\nelse if (/run task|expand tasks|consolidate/.test(n)) cls = 'task_failure';\nelse if (/invalid|required|must be/.test(m)) cls = 'validation';\nconst retryClasses = ['database_unavailable', 'model_unavailable', 'network_timeout', 'rate_limited'];\nconst wfName = String(wf.name || 'unknown');\nconst severity = (cls === 'database_unavailable' || cls === 'persistence_failure' || wfName.indexOf('SAMYAK-00') === 0) ? 'critical' : (cls === 'rate_limited' ? 'warning' : 'error');\nreturn { json: {\n  workflow_id: String(wf.id || ''), workflow_name: wfName, execution_id: String(ex.id || ''), failed_node: sanitize(node),\n  error_class: cls, severity: severity, retry_eligible: retryClasses.indexOf(cls) >= 0, retry_count: ex.retryOf ? 1 : 0,\n  message: msg, details_json: JSON.stringify({ mode: ex.mode || null, stage: 'error_trigger' }),\n} };"
+      }
+    },
+    {
+      "id": "a5494fa4-fdaf-46f9-899d-1577c5c70155",
+      "name": "Record Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT samyak.record_error(NULLIF($1, ''), $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7::boolean, $8::int, $9, $10::jsonb)::text AS error_id;",
+        "options": {
+          "queryReplacement": "={{ [$json.workflow_id, $json.workflow_name, $json.execution_id, $json.failed_node, $json.error_class, $json.severity, $json.retry_eligible, $json.retry_count, $json.message, $json.details_json] }}"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "abc25c07-e8fb-458e-a1d7-d4f3dd58d1d9",
+      "name": "Retain Diagnostic if Persistence Failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "if (!$json.error) return { json: { persisted: true, error_id: $json.error_id } };\nconst orig = $('Classify and Sanitize Error').item.json;\nthrow new Error('ERROR_PERSIST_FAILED original=' + JSON.stringify({ workflow: orig.workflow_name, execution_id: orig.execution_id, node: orig.failed_node, class: orig.error_class, message: orig.message }));"
+      }
+    }
+  ],
+  "connections": {
+    "On Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Classify and Sanitize Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify and Sanitize Error": {
+      "main": [
+        [
+          {
+            "node": "Record Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Failure": {
+      "main": [
+        [
+          {
+            "node": "Retain Diagnostic if Persistence Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "active": false
+}
