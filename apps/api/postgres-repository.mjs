@@ -92,6 +92,16 @@ export function createPostgresRepository(pool) {
       );
       return rows[0] ?? null;
     },
+    async listMessages({workspaceId,conversationId,limit,beforeTime,beforeId}) {
+      const parent = await query('SELECT id FROM conversations WHERE workspace_id=$1 AND id=$2',[workspaceId,conversationId]);
+      if (!parent.length) return null;
+      // Preserve PostgreSQL microseconds: JS Date truncation can skip cursor rows.
+      return query(`SELECT id,role,content,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
+        FROM messages WHERE workspace_id=$1 AND conversation_id=$2
+        AND ($3::timestamptz IS NULL OR (created_at,id) < ($3::timestamptz,$4::uuid))
+        ORDER BY created_at DESC,id DESC LIMIT $5`,
+        [workspaceId,conversationId,beforeTime,beforeId,limit+1]);
+    },
     async appendUserMessage({workspaceId,conversationId,userId,content}) {
       assertIdentity(userId);
       const rows = await query(

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { products } from '../../packages/contracts/products.mjs';
 import { createWorkspaceService } from './workspace-service.mjs';
 import { authenticate } from './auth.mjs';
-import { appendMessage } from './conversation-service.mjs';
+import { appendMessage, listMessages } from './conversation-service.mjs';
 
 const errors = {
   400: 'INVALID_INPUT',
@@ -80,8 +80,10 @@ export function createApi({ repository, secret } = {}) {
         if (method === 'GET') result = await service.listConversations(req.headers, workspaceId, projectId);
         else if (method === 'POST') result = await service.createConversation(req.headers, workspaceId, projectId, await readJson(req));
         else return { ok: false, status: 405 };
-      } else if (parts.length === 4 && resource === 'conversations' && nested === 'messages' && method === 'POST') {
-        result = await appendMessage({ headers: req.headers, secret, repository, workspaceId, conversationId: projectId, input: await readJson(req) });
+      } else if (parts.length === 4 && resource === 'conversations' && nested === 'messages') {
+        if (method === 'GET') result = await listMessages({headers:req.headers,secret,repository,workspaceId,conversationId:projectId,params:new URLSearchParams((req.url ?? '').split('?').slice(1).join('?'))});
+        else if (method === 'POST') result = await appendMessage({ headers: req.headers, secret, repository, workspaceId, conversationId: projectId, input: await readJson(req) });
+        else return {ok:false,status:405};
       } else return { ok: false, status: 404 };
       return result;
       };
